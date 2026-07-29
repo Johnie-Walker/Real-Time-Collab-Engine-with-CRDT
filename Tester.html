@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CRDT Engine · Convergence Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0F1620; --panel:#161F2B; --panel-2:#121A24; --line:#25313F;
+    --ink:#C6D2DE; --muted:#6B7C8F; --signal:#4CC9E6; --win:#F2B65A;
+    --alert:#E5645B; --ok:#5FD08A;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:"Space Grotesk",system-ui,-apple-system,Segoe UI,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:
+      radial-gradient(1200px 600px at 80% -10%,#182636 0,transparent 60%),
+      var(--bg);
+    color:var(--ink);font-family:var(--sans);line-height:1.5;
+    -webkit-font-smoothing:antialiased;padding:28px clamp(16px,4vw,56px);
+  }
+  header{display:flex;flex-wrap:wrap;align-items:baseline;gap:14px;
+    border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}
+  h1{font-size:clamp(20px,3vw,30px);font-weight:700;letter-spacing:-.01em;margin:0}
+  h1 .dim{color:var(--muted);font-weight:500}
+  .sub{color:var(--muted);font-size:13px;max-width:60ch}
+  .pill{margin-left:auto;font-family:var(--mono);font-size:12px;font-weight:700;
+    letter-spacing:.08em;padding:7px 14px;border-radius:999px;border:1px solid var(--line);
+    display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .pill.live .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .pill.dead{color:var(--alert);border-color:#3a2626}
+  .pill.dead .dot{background:var(--alert)}
+
+  .grid{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:22px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:20px}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+
+  label{display:block;font-size:12px;color:var(--muted);margin:12px 0 5px}
+  input{width:100%;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--ink);font-family:var(--mono);font-size:14px;padding:11px 12px;
+    border-radius:9px;outline:none}
+  input:focus{border-color:var(--signal);box-shadow:0 0 0 3px rgba(76,201,230,.12)}
+  .row{display:flex;gap:10px;margin-top:18px}
+  button{flex:1;font-family:var(--sans);font-weight:600;font-size:14px;
+    padding:11px 12px;border-radius:9px;border:1px solid transparent;cursor:pointer;
+    transition:transform .06s ease,filter .15s ease}
+  button:active{transform:translateY(1px)}
+  .set{background:var(--signal);color:#04222b}
+  .del{background:transparent;border-color:#3a2626;color:var(--alert)}
+  .set:hover{filter:brightness(1.08)} .del:hover{background:#1c1414}
+
+  .replica{font-family:var(--mono);font-size:12px;color:var(--muted);
+    margin-top:18px;padding-top:14px;border-top:1px dashed var(--line)}
+  .replica b{color:var(--signal);font-weight:700}
+
+  .stateWrap{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:12px}
+  pre{margin:0;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;
+    padding:16px;font-family:var(--mono);font-size:14px;overflow:auto;min-height:120px}
+  .k{color:var(--signal)} .v{color:var(--win)} .flash{animation:flash .9s ease}
+  @keyframes flash{from{background:rgba(242,182,90,.22)}to{background:transparent}}
+
+  .log{margin-top:22px}
+  .log ul{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;
+    font-family:var(--mono);font-size:12.5px}
+  .log li{display:flex;gap:10px;padding:7px 4px;border-bottom:1px solid var(--panel-2)}
+  .log .t{color:var(--muted)} .log .in{color:var(--ok)} .log .out{color:var(--signal)}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .hint b{color:var(--win);font-weight:600}
+  @media(prefers-reduced-motion:reduce){.flash{animation:none}}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CRDT Engine <span class="dim">/ convergence bench</span></h1>
+      <p class="sub">Last-Writer-Wins map over Lamport clocks. Every edit is an
+        operation stamped <code>(timestamp, node)</code>; replicas merge in any
+        order and land in the same state.</p>
+    </div>
+    <div id="status" class="pill dead"><span class="dot"></span><span id="statusText">OFFLINE</span></div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <p class="eyebrow">Make an edit</p>
+      <label for="key">Key</label>
+      <input id="key" placeholder="e.g. title" autocomplete="off" />
+      <label for="val">Value</label>
+      <input id="val" placeholder="e.g. hello world" autocomplete="off" />
+      <div class="row">
+        <button class="set" onclick="send('set')">Set</button>
+        <button class="del" onclick="send('delete')">Delete</button>
+      </div>
+      <div class="replica">
+        replica&nbsp;<b id="rid">connecting…</b><br>ops sent&nbsp;<b id="sent">0</b>
+        &nbsp;·&nbsp;received&nbsp;<b id="recv">0</b>
+      </div>
+      <p class="hint">Open this page in a <b>second tab</b> (or another browser)
+        and edit from both — watch the document below converge to the same state
+        in every tab, regardless of who wrote last.</p>
+    </section>
+
+    <section>
+      <div class="card">
+        <div class="stateWrap">
+          <p class="eyebrow" style="margin:0">Merged document</p>
+          <p class="eyebrow" style="margin:0" id="convergeTag">live server state</p>
+        </div>
+        <pre id="doc">connecting…</pre>
+      </div>
+      <div class="card log">
+        <p class="eyebrow">Operation log</p>
+        <ul id="log"></ul>
+      </div>
+    </section>
+  </div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let sent = 0, recv = 0, lastState = "{}";
+
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+  ws.onopen = () => {
+    $("status").className = "pill live";
+    $("statusText").textContent = "CONNECTED";
+    $("rid").textContent = "tab-" + Math.random().toString(36).slice(2, 7);
+  };
+  ws.onclose = () => {
+    $("status").className = "pill dead";
+    $("statusText").textContent = "DISCONNECTED";
+  };
+
+  ws.onmessage = ev => {
+    recv++; $("recv").textContent = recv;
+    const state = JSON.parse(ev.data);
+    render(state);
+    logLine("in", "recv state", Object.keys(state).length + " keys");
+  };
+
+  function send(op_type){
+    const key = $("key").value.trim();
+    if(!key) return;
+    const payload = { op_type, key, value: $("val").value };
+    ws.send(JSON.stringify(payload));
+    sent++; $("sent").textContent = sent;
+    logLine("out", op_type, key + (op_type==="set" ? " = "+payload.value : ""));
+  }
+
+  function render(state){
+    const cur = JSON.stringify(state);
+    const doc = $("doc");
+    // Pretty print with colored key/value and a flash if it changed.
+    const rows = Object.entries(state)
+      .map(([k,v]) => `  <span class="k">${esc(k)}</span>: <span class="v">${esc(JSON.stringify(v))}</span>`)
+      .join(",\n");
+    doc.innerHTML = "{\n" + rows + "\n}";
+    if(cur !== lastState){ doc.classList.remove("flash"); void doc.offsetWidth; doc.classList.add("flash"); }
+    lastState = cur;
+  }
+
+  function logLine(dir, label, detail){
+    const li = document.createElement("li");
+    const t = new Date().toLocaleTimeString();
+    li.innerHTML = `<span class="t">${t}</span>
+      <span class="${dir}">${dir==="in"?"◂ IN ":"OUT ▸"}</span>
+      <span>${esc(label)}</span><span class="t">${esc(detail)}</span>`;
+    const ul = $("log"); ul.prepend(li);
+    while(ul.children.length > 60) ul.removeChild(ul.lastChild);
+  }
+
+  const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+</script>
+</body>
+</html>
