@@ -5,11 +5,6 @@ over **WebSockets + Redis pub/sub**. Multiple server replicas accept concurrent
 writes with no coordinator and provably converge to the same state — verified
 with property-based tests.
 
-> _TODO (you): add your name, a repo link, and a screenshot/GIF of two tabs
-> converging. A 5-second GIF here is worth a paragraph._
-
----
-
 ## The problem it solves
 
 If several users (or several servers) edit shared data at the same time, and the
