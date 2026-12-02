@@ -83,18 +83,6 @@ CRDT laws are *proven*, not just hoped for. There's also a zero-dependency
 sanity check: `python _verify_no_deps.py` (exhaustively tests all permutations
 of a small op set).
 
-## Learn it by re-deriving (do this before interviews)
-
-The engine ships working so the repo is always demo-ready. To actually *own* the
-core:
-
-1. Open `crdt_engine.py`, delete the **body** of `LWWMap.merge()`.
-2. Reimplement it from this spec: _update the Lamport clock; if the key is new,
-   take the op; otherwise take it only if `(op.ts, op.node)` is strictly greater
-   than the stored stamp._
-3. Run `pytest`. Green = you've got it. Repeat until you can do it from a blank
-   file. This is what you'll whiteboard.
-
 ## Design decisions & trade-offs
 
 - **LWW map, not a text CRDT.** LWW is the right primitive for key/value state.
